@@ -1,0 +1,859 @@
+"use client";
+
+import { useState, useEffect, useMemo } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+
+interface LorcanaCard {
+  id: string;
+  name: string;
+  version?: string;
+  type: string;
+  classifications?: string[];
+  ink_cost?: number;
+  inkwell?: boolean;
+  strength?: number;
+  willpower?: number;
+  lore?: number;
+  rarity: string;
+  ink: string;
+  flavor_text?: string;
+  card_text?: string;
+  abilities?: Array<{
+    name: string;
+    text: string;
+  }>;
+  set_name: string;
+  set_number: number;
+  artist: string;
+  image: string;
+  images?: {
+    small?: string;
+    medium?: string;
+    large?: string;
+  };
+  Image?: string;
+}
+
+export default function CardsPage() {
+  const [cards, setCards] = useState<LorcanaCard[]>([]);
+  const [filteredCards, setFilteredCards] = useState<LorcanaCard[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  
+  // Filter States
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedInk, setSelectedInk] = useState<string>("all");
+  const [selectedType, setSelectedType] = useState<string>("all");
+  const [selectedRarity, setSelectedRarity] = useState<string>("all");
+  const [selectedSet, setSelectedSet] = useState<string>("all");
+  const [selectedClassification, setSelectedClassification] = useState<string>("all");
+  const [selectedArtist, setSelectedArtist] = useState<string>("all");
+  
+  // Range Filters
+  const [costMin, setCostMin] = useState<number>(0);
+  const [costMax, setCostMax] = useState<number>(20);
+  const [strengthMin, setStrengthMin] = useState<number>(0);
+  const [strengthMax, setStrengthMax] = useState<number>(20);
+  const [willpowerMin, setWillpowerMin] = useState<number>(0);
+  const [willpowerMax, setWillpowerMax] = useState<number>(20);
+  const [loreMin, setLoreMin] = useState<number>(0);
+  const [loreMax, setLoreMax] = useState<number>(10);
+  
+  // Boolean Filters
+  const [inkwellOnly, setInkwellOnly] = useState<boolean>(false);
+  const [hasAbilities, setHasAbilities] = useState<boolean>(false);
+  
+  // UI States
+  const [selectedCard, setSelectedCard] = useState<LorcanaCard | null>(null);
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState<boolean>(false);
+  const [sortBy, setSortBy] = useState<string>("name");
+
+  // Extract unique values from cards for filters
+  const inks = useMemo(() => ["all", ...Array.from(new Set(cards.map(c => c.ink).filter(Boolean)))], [cards]);
+  const types = useMemo(() => ["all", ...Array.from(new Set(cards.map(c => c.type).filter(Boolean)))], [cards]);
+  const rarities = useMemo(() => ["all", ...Array.from(new Set(cards.map(c => c.rarity).filter(Boolean)))], [cards]);
+  const sets = useMemo(() => ["all", ...Array.from(new Set(cards.map(c => c.set_name).filter(Boolean)))].sort(), [cards]);
+  const classifications = useMemo(() => {
+    const allClassifications = cards.flatMap(c => c.classifications || []).filter(Boolean);
+    return ["all", ...Array.from(new Set(allClassifications)).sort()];
+  }, [cards]);
+  const artists = useMemo(() => {
+    return ["all", ...Array.from(new Set(cards.map(c => c.artist).filter(Boolean))).sort()];
+  }, [cards]);
+
+  useEffect(() => {
+    fetchCards();
+  }, []);
+
+  useEffect(() => {
+    filterAndSortCards();
+  }, [
+    cards, searchTerm, selectedInk, selectedType, selectedRarity, selectedSet,
+    selectedClassification, selectedArtist, costMin, costMax, strengthMin, strengthMax,
+    willpowerMin, willpowerMax, loreMin, loreMax, inkwellOnly, hasAbilities, sortBy
+  ]);
+
+  const fetchCards = async () => {
+    try {
+      setLoading(true);
+      // Use our own API endpoint which caches the Lorcana API data
+      const response = await fetch("/api/cards");
+      if (!response.ok) throw new Error("Failed to fetch cards");
+      const data = await response.json();
+      
+      // Debug: Log first card to see structure
+      if (data.length > 0) {
+        console.log("First card structure:", data[0]);
+        console.log("Available image fields:", {
+          image: data[0].image,
+          Image: data[0].Image,
+          images: data[0].images,
+        });
+      }
+      
+      setCards(data);
+      setFilteredCards(data);
+    } catch (err) {
+      setError("Fehler beim Laden der Karten. Bitte versuche es später erneut.");
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const filterAndSortCards = () => {
+    let filtered = [...cards];
+
+    // Text Search
+    if (searchTerm) {
+      const search = searchTerm.toLowerCase();
+      filtered = filtered.filter(
+        (card) =>
+          card.name?.toLowerCase().includes(search) ||
+          card.version?.toLowerCase().includes(search) ||
+          card.card_text?.toLowerCase().includes(search) ||
+          card.flavor_text?.toLowerCase().includes(search) ||
+          card.artist?.toLowerCase().includes(search)
+      );
+    }
+
+    // Dropdown Filters
+    if (selectedInk !== "all") {
+      filtered = filtered.filter((card) => card.ink === selectedInk);
+    }
+
+    if (selectedType !== "all") {
+      filtered = filtered.filter((card) => card.type === selectedType);
+    }
+
+    if (selectedRarity !== "all") {
+      filtered = filtered.filter((card) => card.rarity === selectedRarity);
+    }
+
+    if (selectedSet !== "all") {
+      filtered = filtered.filter((card) => card.set_name === selectedSet);
+    }
+
+    if (selectedClassification !== "all") {
+      filtered = filtered.filter((card) => 
+        card.classifications?.includes(selectedClassification)
+      );
+    }
+
+    if (selectedArtist !== "all") {
+      filtered = filtered.filter((card) => card.artist === selectedArtist);
+    }
+
+    // Range Filters
+    filtered = filtered.filter((card) => {
+      if (card.ink_cost !== undefined) {
+        if (card.ink_cost < costMin || card.ink_cost > costMax) return false;
+      }
+      if (card.strength !== undefined) {
+        if (card.strength < strengthMin || card.strength > strengthMax) return false;
+      }
+      if (card.willpower !== undefined) {
+        if (card.willpower < willpowerMin || card.willpower > willpowerMax) return false;
+      }
+      if (card.lore !== undefined) {
+        if (card.lore < loreMin || card.lore > loreMax) return false;
+      }
+      return true;
+    });
+
+    // Boolean Filters
+    if (inkwellOnly) {
+      filtered = filtered.filter((card) => card.inkwell === true);
+    }
+
+    if (hasAbilities) {
+      filtered = filtered.filter((card) => 
+        card.abilities && card.abilities.length > 0
+      );
+    }
+
+    // Sort
+    filtered.sort((a, b) => {
+      switch (sortBy) {
+        case "name":
+          return (a.name || "").localeCompare(b.name || "");
+        case "cost":
+          return (a.ink_cost || 0) - (b.ink_cost || 0);
+        case "strength":
+          return (b.strength || 0) - (a.strength || 0);
+        case "willpower":
+          return (b.willpower || 0) - (a.willpower || 0);
+        case "lore":
+          return (b.lore || 0) - (a.lore || 0);
+        case "rarity":
+          const rarityOrder = ["Common", "Uncommon", "Rare", "Super Rare", "Legendary", "Enchanted"];
+          const aIndex = a.rarity ? rarityOrder.indexOf(a.rarity) : -1;
+          const bIndex = b.rarity ? rarityOrder.indexOf(b.rarity) : -1;
+          return aIndex - bIndex;
+        case "set":
+          const setCompare = (a.set_name || "").localeCompare(b.set_name || "");
+          return setCompare || (a.set_number || 0) - (b.set_number || 0);
+        default:
+          return 0;
+      }
+    });
+
+    setFilteredCards(filtered);
+  };
+
+  const resetFilters = () => {
+    setSearchTerm("");
+    setSelectedInk("all");
+    setSelectedType("all");
+    setSelectedRarity("all");
+    setSelectedSet("all");
+    setSelectedClassification("all");
+    setSelectedArtist("all");
+    setCostMin(0);
+    setCostMax(20);
+    setStrengthMin(0);
+    setStrengthMax(20);
+    setWillpowerMin(0);
+    setWillpowerMax(20);
+    setLoreMin(0);
+    setLoreMax(10);
+    setInkwellOnly(false);
+    setHasAbilities(false);
+    setSortBy("name");
+  };
+
+  const getInkColor = (ink: string) => {
+    const colors: Record<string, string> = {
+      Amber: "text-yellow-600",
+      Amethyst: "text-purple-600",
+      Emerald: "text-green-600",
+      Ruby: "text-red-600",
+      Sapphire: "text-blue-600",
+      Steel: "text-gray-600",
+    };
+    return colors[ink] || "text-gray-600";
+  };
+
+  const getInkBg = (ink: string) => {
+    const colors: Record<string, string> = {
+      Amber: "bg-yellow-50 border-yellow-200",
+      Amethyst: "bg-purple-50 border-purple-200",
+      Emerald: "bg-green-50 border-green-200",
+      Ruby: "bg-red-50 border-red-200",
+      Sapphire: "bg-blue-50 border-blue-200",
+      Steel: "bg-gray-50 border-gray-200",
+    };
+    return colors[ink] || "bg-gray-50 border-gray-200";
+  };
+
+  const getRarityBadge = (rarity: string) => {
+    const colors: Record<string, string> = {
+      Common: "bg-gray-500",
+      Uncommon: "bg-green-500",
+      Rare: "bg-blue-500",
+      "Super Rare": "bg-purple-500",
+      Legendary: "bg-yellow-500",
+      Enchanted: "bg-gradient-to-r from-purple-500 to-pink-500",
+    };
+    return colors[rarity] || "bg-gray-500";
+  };
+
+
+
+  const getCardImage = (card: LorcanaCard): string => {
+    // Try different possible image field names from the API
+    // The Lorcana API might use different field names
+    
+    // Try nested images object first (most common in modern APIs)
+    if (card.images) {
+      if (card.images.large) return card.images.large;
+      if (card.images.medium) return card.images.medium;
+      if (card.images.small) return card.images.small;
+    }
+    
+    // Try direct image fields
+    if (card.Image) return card.Image; // Capital I
+    if (card.image) return card.image; // lowercase i
+    
+    // Try other possible field names
+    if ((card as any).imageUrl) return (card as any).imageUrl;
+    if ((card as any).card_images?.[0]?.image_url) return (card as any).card_images[0].image_url;
+    
+    // Fallback: Create placeholder with card name
+    return `https://via.placeholder.com/300x420/1e3a8a/ffffff?text=${encodeURIComponent(card.name.substring(0, 20))}`;
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-blue-50 to-purple-50 flex items-center justify-center">
+        <div className="text-center">
+          <motion.div
+            animate={{ rotate: 360 }}
+            transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
+            className="w-16 h-16 border-4 border-lorcana-primary border-t-transparent rounded-full mx-auto mb-4"
+          />
+          <p className="text-xl font-semibold text-lorcana-primary">Lade Karten...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-blue-50 to-purple-50 flex items-center justify-center">
+        <div className="bg-red-50 border border-red-200 rounded-lg p-8 max-w-md">
+          <p className="text-red-600 text-center">{error}</p>
+          <button
+            onClick={fetchCards}
+            className="mt-4 w-full bg-red-600 text-white px-4 py-2 rounded hover:bg-red-700 transition"
+          >
+            Erneut versuchen
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-purple-50 to-pink-50">
+      <div className="container mx-auto px-4 py-8">
+        {/* Header */}
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="text-center mb-8"
+        >
+          <h1 className="text-5xl font-bold text-lorcana-primary mb-4">
+            🃏 Lorcana Karten-Datenbank
+          </h1>
+          <p className="text-xl text-gray-600">
+            {filteredCards.length} von {cards.length} Karten
+          </p>
+        </motion.div>
+
+        {/* Filters */}
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.1 }}
+          className="bg-white rounded-xl shadow-lg p-6 mb-8"
+        >
+          {/* Search & Sort */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+            <input
+              type="text"
+              placeholder="🔍 Suche nach Name, Text, Artist..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="px-4 py-3 border-2 border-gray-200 rounded-lg focus:outline-none focus:border-lorcana-primary transition text-lg"
+            />
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              className="px-4 py-3 border-2 border-gray-200 rounded-lg focus:outline-none focus:border-lorcana-primary text-lg"
+            >
+              <option value="name">Sortieren: Name</option>
+              <option value="cost">Sortieren: Kosten</option>
+              <option value="strength">Sortieren: Stärke</option>
+              <option value="willpower">Sortieren: Willenskraft</option>
+              <option value="lore">Sortieren: Lore</option>
+              <option value="rarity">Sortieren: Seltenheit</option>
+              <option value="set">Sortieren: Set</option>
+            </select>
+          </div>
+
+          {/* Basic Filters */}
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-4">
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-2">Ink</label>
+              <select
+                value={selectedInk}
+                onChange={(e) => setSelectedInk(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-lorcana-primary"
+              >
+                {inks.map((ink) => (
+                  <option key={ink} value={ink}>
+                    {ink}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-2">Type</label>
+              <select
+                value={selectedType}
+                onChange={(e) => setSelectedType(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-lorcana-primary"
+              >
+                {types.map((type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-2">Rarity</label>
+              <select
+                value={selectedRarity}
+                onChange={(e) => setSelectedRarity(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-lorcana-primary"
+              >
+                {rarities.map((rarity) => (
+                  <option key={rarity} value={rarity}>
+                    {rarity}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-2">Set</label>
+              <select
+                value={selectedSet}
+                onChange={(e) => setSelectedSet(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-lorcana-primary"
+              >
+                {sets.map((set) => (
+                  <option key={set} value={set}>
+                    {set === "all" ? "Alle Sets" : set}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-2">Classification</label>
+              <select
+                value={selectedClassification}
+                onChange={(e) => setSelectedClassification(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-lorcana-primary"
+              >
+                {classifications.map((classification) => (
+                  <option key={classification} value={classification}>
+                    {classification === "all" ? "Alle" : classification}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-2">Artist</label>
+              <select
+                value={selectedArtist}
+                onChange={(e) => setSelectedArtist(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-lorcana-primary"
+              >
+                {artists.slice(0, 50).map((artist) => (
+                  <option key={artist} value={artist}>
+                    {artist === "all" ? "Alle Artists" : artist}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Advanced Filters Toggle */}
+          <button
+            onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
+            className="text-lorcana-primary hover:text-lorcana-secondary font-semibold mb-4"
+          >
+            {showAdvancedFilters ? "▼" : "▶"} Erweiterte Filter
+          </button>
+
+          {/* Advanced Filters */}
+          <AnimatePresence>
+            {showAdvancedFilters && (
+              <motion.div
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: "auto", opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                className="overflow-hidden"
+              >
+                <div className="bg-gray-50 rounded-lg p-4 space-y-4">
+                  {/* Cost Range */}
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-2">
+                      Ink Cost: {costMin} - {costMax}
+                    </label>
+                    <div className="flex gap-4">
+                      <input
+                        type="range"
+                        min="0"
+                        max="20"
+                        value={costMin}
+                        onChange={(e) => setCostMin(Number(e.target.value))}
+                        className="flex-1"
+                      />
+                      <input
+                        type="range"
+                        min="0"
+                        max="20"
+                        value={costMax}
+                        onChange={(e) => setCostMax(Number(e.target.value))}
+                        className="flex-1"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Strength Range */}
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-2">
+                      Strength: {strengthMin} - {strengthMax}
+                    </label>
+                    <div className="flex gap-4">
+                      <input
+                        type="range"
+                        min="0"
+                        max="20"
+                        value={strengthMin}
+                        onChange={(e) => setStrengthMin(Number(e.target.value))}
+                        className="flex-1"
+                      />
+                      <input
+                        type="range"
+                        min="0"
+                        max="20"
+                        value={strengthMax}
+                        onChange={(e) => setStrengthMax(Number(e.target.value))}
+                        className="flex-1"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Willpower Range */}
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-2">
+                      Willpower: {willpowerMin} - {willpowerMax}
+                    </label>
+                    <div className="flex gap-4">
+                      <input
+                        type="range"
+                        min="0"
+                        max="20"
+                        value={willpowerMin}
+                        onChange={(e) => setWillpowerMin(Number(e.target.value))}
+                        className="flex-1"
+                      />
+                      <input
+                        type="range"
+                        min="0"
+                        max="20"
+                        value={willpowerMax}
+                        onChange={(e) => setWillpowerMax(Number(e.target.value))}
+                        className="flex-1"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Lore Range */}
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-2">
+                      Lore: {loreMin} - {loreMax}
+                    </label>
+                    <div className="flex gap-4">
+                      <input
+                        type="range"
+                        min="0"
+                        max="10"
+                        value={loreMin}
+                        onChange={(e) => setLoreMin(Number(e.target.value))}
+                        className="flex-1"
+                      />
+                      <input
+                        type="range"
+                        min="0"
+                        max="10"
+                        value={loreMax}
+                        onChange={(e) => setLoreMax(Number(e.target.value))}
+                        className="flex-1"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Boolean Filters */}
+                  <div className="flex gap-6">
+                    <label className="flex items-center gap-2 text-gray-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={inkwellOnly}
+                        onChange={(e) => setInkwellOnly(e.target.checked)}
+                        className="w-4 h-4"
+                      />
+                      <span>Nur Inkwell-Karten</span>
+                    </label>
+
+                    <label className="flex items-center gap-2 text-gray-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={hasAbilities}
+                        onChange={(e) => setHasAbilities(e.target.checked)}
+                        className="w-4 h-4"
+                      />
+                      <span>Nur mit Abilities</span>
+                    </label>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Reset Button */}
+          <button
+            onClick={resetFilters}
+            className="mt-4 bg-red-600 hover:bg-red-700 text-white px-6 py-2 rounded-lg font-semibold transition-all"
+          >
+            Alle Filter zurücksetzen
+          </button>
+        </motion.div>
+
+        {/* Cards Grid */}
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6">
+          {filteredCards.map((card, index) => (
+            <motion.div
+              key={card.id}
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ delay: index * 0.02 }}
+              onClick={() => setSelectedCard(card)}
+              className={`${getInkBg(card.ink)} border-2 rounded-xl overflow-hidden cursor-pointer transform transition-all duration-300 hover:scale-105 hover:shadow-2xl`}
+            >
+              <div className="relative aspect-[2.5/3.5]">
+                <img
+                  src={getCardImage(card)}
+                  alt={card.name}
+                  className="w-full h-full object-cover"
+                  onError={(e) => {
+                    // Fallback wenn Bild nicht lädt
+                    const target = e.target as HTMLImageElement;
+                    target.src = `https://via.placeholder.com/300x420/1e3a8a/ffffff?text=${encodeURIComponent(card.name)}`;
+                  }}
+                />
+                {card.inkwell && (
+                  <div className="absolute top-2 right-2 bg-blue-600 text-white text-xs font-bold px-2 py-1 rounded-full">
+                    ✓ Inkwell
+                  </div>
+                )}
+              </div>
+              <div className="p-3">
+                <h3 className="font-bold text-sm mb-1 line-clamp-1">{card.name}</h3>
+                {card.version && (
+                  <p className="text-xs text-gray-600 mb-2 line-clamp-1">{card.version}</p>
+                )}
+                <div className="flex items-center justify-between text-xs mb-2">
+                  {card.ink_cost !== undefined && (
+                    <span className="font-bold">💎 {card.ink_cost}</span>
+                  )}
+                  {card.strength !== undefined && (
+                    <span className="font-bold">⚔️ {card.strength}</span>
+                  )}
+                  {card.willpower !== undefined && (
+                    <span className="font-bold">🛡️ {card.willpower}</span>
+                  )}
+                  {card.lore !== undefined && (
+                    <span className="font-bold">📖 {card.lore}</span>
+                  )}
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className={`text-xs font-semibold ${getInkColor(card.ink)}`}>
+                    {card.ink}
+                  </span>
+                  <span
+                    className={`${getRarityBadge(card.rarity)} text-white text-xs px-2 py-1 rounded-full`}
+                  >
+                    {card.rarity?.substring(0, 1) || "?"}
+                  </span>
+                </div>
+              </div>
+            </motion.div>
+          ))}
+        </div>
+
+        {filteredCards.length === 0 && (
+          <div className="text-center py-20">
+            <p className="text-2xl text-gray-400 mb-4">Keine Karten gefunden 😔</p>
+            <button
+              onClick={resetFilters}
+              className="bg-lorcana-primary hover:bg-lorcana-secondary text-white px-6 py-3 rounded-lg font-semibold transition-all"
+            >
+              Filter zurücksetzen
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Card Detail Modal */}
+      {selectedCard && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          onClick={() => setSelectedCard(null)}
+          className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center p-4 z-50"
+        >
+          <motion.div
+            initial={{ scale: 0.9, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto"
+          >
+            <div className="grid md:grid-cols-2 gap-8 p-8">
+              {/* Card Image */}
+              <div className="relative aspect-[2.5/3.5] rounded-xl overflow-hidden shadow-2xl">
+                <img
+                  src={getCardImage(selectedCard)}
+                  alt={selectedCard.name}
+                  className="w-full h-full object-cover"
+                  onError={(e) => {
+                    const target = e.target as HTMLImageElement;
+                    target.src = `https://via.placeholder.com/300x420/1e3a8a/ffffff?text=${encodeURIComponent(selectedCard.name)}`;
+                  }}
+                />
+              </div>
+
+              {/* Card Details */}
+              <div>
+                <h2 className="text-3xl font-bold mb-2">{selectedCard.name}</h2>
+                {selectedCard.version && (
+                  <p className="text-xl text-gray-600 mb-4">{selectedCard.version}</p>
+                )}
+
+                <div className="grid grid-cols-2 gap-3 mb-6">
+                  <div className="bg-gray-50 rounded-lg p-3">
+                    <span className="text-gray-600 text-sm">Type</span>
+                    <div className="font-bold">{selectedCard.type}</div>
+                  </div>
+                  <div className="bg-gray-50 rounded-lg p-3">
+                    <span className="text-gray-600 text-sm">Ink</span>
+                    <div className={`font-bold ${getInkColor(selectedCard.ink)}`}>
+                      {selectedCard.ink}
+                    </div>
+                  </div>
+                  <div className="bg-gray-50 rounded-lg p-3">
+                    <span className="text-gray-600 text-sm">Rarity</span>
+                    <div>
+                      <span className={`${getRarityBadge(selectedCard.rarity)} text-white px-3 py-1 rounded-full text-sm`}>
+                        {selectedCard.rarity}
+                      </span>
+                    </div>
+                  </div>
+                  {selectedCard.ink_cost !== undefined && (
+                    <div className="bg-gray-50 rounded-lg p-3">
+                      <span className="text-gray-600 text-sm">Cost</span>
+                      <div className="font-bold text-xl">💎 {selectedCard.ink_cost}</div>
+                    </div>
+                  )}
+                  {selectedCard.strength !== undefined && (
+                    <div className="bg-gray-50 rounded-lg p-3">
+                      <span className="text-gray-600 text-sm">Strength</span>
+                      <div className="font-bold text-xl">⚔️ {selectedCard.strength}</div>
+                    </div>
+                  )}
+                  {selectedCard.willpower !== undefined && (
+                    <div className="bg-gray-50 rounded-lg p-3">
+                      <span className="text-gray-600 text-sm">Willpower</span>
+                      <div className="font-bold text-xl">🛡️ {selectedCard.willpower}</div>
+                    </div>
+                  )}
+                  {selectedCard.lore !== undefined && (
+                    <div className="bg-gray-50 rounded-lg p-3">
+                      <span className="text-gray-600 text-sm">Lore</span>
+                      <div className="font-bold text-xl">📖 {selectedCard.lore}</div>
+                    </div>
+                  )}
+                  {selectedCard.inkwell && (
+                    <div className="bg-blue-100 rounded-lg p-3">
+                      <span className="text-blue-700 text-sm">Inkwell</span>
+                      <div className="font-bold text-blue-700">✓ Yes</div>
+                    </div>
+                  )}
+                </div>
+
+                {selectedCard.classifications && selectedCard.classifications.length > 0 && (
+                  <div className="mb-4">
+                    <h3 className="font-semibold mb-2 text-gray-700">Classifications:</h3>
+                    <div className="flex flex-wrap gap-2">
+                      {selectedCard.classifications.map((classification, idx) => (
+                        <span key={idx} className="bg-gray-200 text-gray-700 px-3 py-1 rounded-full text-sm">
+                          {classification}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {selectedCard.abilities && selectedCard.abilities.length > 0 && (
+                  <div className="mb-4">
+                    <h3 className="font-semibold mb-2 text-gray-700">Abilities:</h3>
+                    {selectedCard.abilities.map((ability, idx) => (
+                      <div key={idx} className="bg-yellow-50 border-l-4 border-yellow-400 rounded p-3 mb-2">
+                        <div className="font-bold text-yellow-900">{ability.name}</div>
+                        <div className="text-sm text-gray-700">{ability.text}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {selectedCard.card_text && (
+                  <div className="mb-4">
+                    <h3 className="font-semibold mb-2 text-gray-700">Card Text:</h3>
+                    <p className="text-gray-700 whitespace-pre-wrap bg-gray-50 rounded-lg p-3">
+                      {selectedCard.card_text}
+                    </p>
+                  </div>
+                )}
+
+                {selectedCard.flavor_text && (
+                  <div className="mb-4">
+                    <h3 className="font-semibold mb-2 text-gray-700">Flavor Text:</h3>
+                    <p className="text-gray-600 italic bg-gray-50 rounded-lg p-3">
+                      {selectedCard.flavor_text}
+                    </p>
+                  </div>
+                )}
+
+                <div className="pt-4 border-t">
+                  <p className="text-sm text-gray-600">
+                    <span className="font-semibold">Set:</span> {selectedCard.set_name} #
+                    {selectedCard.set_number}
+                  </p>
+                  <p className="text-sm text-gray-600">
+                    <span className="font-semibold">Artist:</span> {selectedCard.artist}
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => setSelectedCard(null)}
+                  className="mt-6 w-full bg-lorcana-primary text-white px-6 py-3 rounded-lg hover:bg-lorcana-secondary transition font-semibold"
+                >
+                  Schließen
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </div>
+  );
+}
